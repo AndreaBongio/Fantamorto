@@ -34,6 +34,8 @@ dialog::backdrop{background:#000a}
 .res img{width:48px;height:60px;object-fit:cover}.res div{flex:1}
 #msg{min-height:1.5em;color:var(--moss)}
 footer{margin:40px 0 20px}
+[hidden]{display:none!important}
+h1{overflow-wrap:anywhere}
 </style>
 </head>
 <body>
@@ -52,6 +54,7 @@ footer{margin:40px 0 20px}
 <button class="main">Aggiungi giocatore</button>
 </form>
 
+<p><label>Stagione <select id="year"></select></label></p>
 <h2>Classifica</h2>
 <ol id="board"></ol>
 <button id="check">Controlla i decessi</button>
@@ -122,22 +125,33 @@ async function load(){
     S={players};last=next;cur=Math.max(0,players.findIndex(p=>p.pid===sel));render();
   }catch(e){fail()}
 }
-const score=p=>p.picks.filter(x=>x.died).length;
+const NOW=new Date().getFullYear();
+let year=NOW;
+const yr=p=>p.year||+(p.picks[0]?.added||String(NOW)).slice(0,4);
+const counts=(x,y)=>!!x.died&&String(x.died).startsWith(String(y));
+const score=p=>p.picks.filter(x=>counts(x,yr(p))).length;
 const itDate=d=>d.split('-').reverse().join('/');
 
 function render(){
-  const order=S.players.map((p,i)=>[p,i]).sort((a,b)=>score(b[0])-score(a[0]));
-  $('board').innerHTML=order.length?order.map(([p,i])=>`<li class="rank ${i===cur?'sel':''}"><button data-p="${i}">${esc(p.name)} (${p.picks.length}/8)</button><span>${score(p)} punti</span></li>`).join(''):'<li>Aggiungi il primo giocatore per iniziare.</li>';
+  const years=[...new Set([NOW+1,NOW,...S.players.map(yr)])].sort((a,b)=>b-a),locked=year<NOW;
+  $('year').innerHTML=years.map(y=>`<option ${y===year?'selected':''}>${y}</option>`).join('');
+  $('add').hidden=locked;
+  if(league){document.querySelector('h1').textContent=league.replace(/(^|\s)\S/g,c=>c.toUpperCase());document.querySelector('header p').textContent='Fantamorto, stagione '+year;document.title=league+' · Fantamorto'}
+  const rows=S.players.map((p,i)=>[p,i]).filter(([p])=>yr(p)===year);
+  if(!rows.some(([,i])=>i===cur))cur=rows[0]?.[1]??-1;
+  const order=rows.sort((a,b)=>score(b[0])-score(a[0]));
+  $('board').innerHTML=order.length?order.map(([p,i])=>`<li class="rank ${i===cur?'sel':''}"><button data-p="${i}">${esc(p.name)} (${p.picks.length}/8)</button><span>${score(p)} punti</span></li>`).join(''):(locked?'<li>Nessuna squadra.</li>':'<li>Aggiungi il primo giocatore per iniziare.</li>');
   const p=S.players[cur];
   if(!p){$('team').innerHTML='';return}
   $('team').innerHTML=`<h2>La squadra di ${esc(p.name)}</h2>`+CATS.map(([k,label])=>{
     const list=p.picks.filter(x=>x.cat===k);
     return `<h3>${label}</h3><div class="graves">`+[0,1].map(n=>{
       const x=list[n];
+      if(!x&&locked)return '<div class="grave empty">Posto vuoto</div>';
       if(!x)return `<button class="grave empty" data-add="${k}"><span class="ph">＋</span>Scegli una persona</button>`;
-      return `<div class="grave ${x.died?'dead':''}">${safe(x.img)?`<img src="${safe(x.img)}" alt="">`:'<span class="ph">👤</span>'}<a href="${safe(x.url)}" target="_blank" rel="noopener">${esc(x.name)}</a><small>Nato il ${esc(itDate(x.born))}</small>${x.died?`<b>† ${esc(itDate(x.died))}, 1 punto</b>`:`<button data-del="${esc(x.id)}">Rimuovi</button>`}</div>`;
+      return `<div class="grave ${x.died?'dead':''}">${safe(x.img)?`<img src="${safe(x.img)}" alt="">`:'<span class="ph">👤</span>'}<a href="${safe(x.url)}" target="_blank" rel="noopener">${esc(x.name)}</a><small>Nato il ${esc(itDate(x.born))}</small>${x.died?`<b>† ${esc(itDate(x.died))}, ${counts(x,year)?'1 punto':'fuori stagione'}</b>`:locked?'':`<button data-del="${esc(x.id)}">Rimuovi</button>`}</div>`;
     }).join('')+'</div>';
-  }).join('')+'<p><button id="delp">Elimina giocatore</button></p>';
+  }).join('')+(locked?'':'<p><button id="delp">Elimina giocatore</button></p>');
 }
 
 async function api(base,params){
@@ -204,7 +218,8 @@ $('check').onclick=async()=>{
   $('check').disabled=false;
 };
 
-$('add').onsubmit=e=>{e.preventDefault();const name=$('pname').value.trim();if(!name)return;S.players.push({name,picks:[]});cur=S.players.length-1;$('pname').value='';save();render()};
+$('year').onchange=e=>{year=+e.target.value;render()};
+$('add').onsubmit=e=>{e.preventDefault();const name=$('pname').value.trim();if(!name)return;S.players.push({year,name,picks:[]});cur=S.players.length-1;$('pname').value='';save();render()};
 
 document.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
