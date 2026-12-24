@@ -40,6 +40,13 @@ footer{margin:40px 0 20px}
 <main>
 <header><h1>Fantamorto</h1><p>Otto nomi a testa. Il tempo fa il resto.</p></header>
 
+<form id="login" class="row">
+<input id="lname" placeholder="Nome della lega" aria-label="Nome della lega" required minlength="3" maxlength="40">
+<input id="lpass" type="password" placeholder="Password" aria-label="Password" required minlength="6">
+<button class="main" value="in">Entra</button><button value="new">Crea lega</button>
+<p id="lmsg" role="status" style="width:100%"></p>
+</form>
+<div id="app" hidden>
 <form id="add" class="row">
 <input id="pname" placeholder="Nome del giocatore" aria-label="Nome del giocatore" required maxlength="30">
 <button class="main">Aggiungi giocatore</button>
@@ -53,11 +60,13 @@ footer{margin:40px 0 20px}
 <section id="team"></section>
 
 <footer class="row">
-<button id="share">Copia link della lega</button>
+<button id="out">Esci dalla lega</button>
+<button id="share">Copia link del sito</button>
 <button id="exp">Esporta partita</button>
 <button id="imp">Importa partita</button>
 <input type="file" id="file" accept=".json" hidden>
 </footer>
+</div>
 </main>
 
 <dialog id="dlg">
@@ -80,14 +89,12 @@ const safe=u=>/^https:\/\//.test(u||'')?esc(u):'';
 const SB_URL='https://clkdcdjyrageambistix.supabase.co';
 const SB_KEY='sb_publishable_Wy63cNrmr0BXCRYqwB7wsQ_xX4WqU_1';
 let S={players:[]},cur=0,cat=null,found=[],last={},pending=0,queue=Promise.resolve();
-let league=location.hash.slice(1);
-try{league=league||localStorage.getItem('fm-league')}catch(e){}
-league=league||Array.from(crypto.getRandomValues(new Uint8Array(12)),n=>n.toString(16).padStart(2,'0')).join('');
-history.replaceState(null,'','#'+league);
-try{localStorage.setItem('fm-league',league)}catch(e){}
+let league='',pass='',old='';
+try{old=localStorage.getItem('fm-league')||'';[league,pass]=JSON.parse(localStorage.getItem('fm-login'))||['','']}catch(e){}
+old=location.hash.slice(1)||old;
 async function rpc(fn,args){
-  const r=await fetch(SB_URL+'/rest/v1/rpc/'+fn,{method:'POST',headers:{apikey:SB_KEY,'Content-Type':'application/json'},body:JSON.stringify({p_league:league,...args})});
-  if(!r.ok)throw Error(r.status);
+  const r=await fetch(SB_URL+'/rest/v1/rpc/'+fn,{method:'POST',headers:{apikey:SB_KEY,'Content-Type':'application/json'},body:JSON.stringify({p_league:league,p_pass:pass,...args})});
+  if(!r.ok)throw Error((await r.json().catch(()=>({}))).message||r.status);
   const t=await r.text();return t?JSON.parse(t):null;
 }
 const fail=()=>{$('msg').textContent='Database non raggiungibile: ricarica la pagina e controlla URL, chiave e progetto.'};
@@ -211,7 +218,7 @@ document.addEventListener('click',e=>{
     S.players.splice(cur,1);cur=0;save();render();
   }
 });
-$('share').onclick=()=>navigator.clipboard.writeText(location.href).then(()=>$('msg').textContent='Link copiato.');
+$('share').onclick=()=>navigator.clipboard.writeText(location.origin+location.pathname).then(()=>$('msg').textContent='Link copiato.');
 $('close').onclick=()=>$('dlg').close();
 $('exp').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(S)],{type:'application/json'}));a.download='fantamorto-partita.json';a.click()};
 $('imp').onclick=()=>$('file').click();
@@ -223,9 +230,20 @@ $('file').onchange=async e=>{
   }catch(err){$('msg').textContent='File non valido: scegli una partita esportata.'}
   e.target.value='';
 };
-render();load();
-setInterval(()=>{if(!document.hidden&&!$('dlg').open)load()},20000);
-window.onhashchange=()=>location.reload();
+let inside=false;
+async function enter(create){
+  $('lmsg').textContent='Attendi…';
+  try{
+    if(create)await rpc('fm_create',{p_old:old});
+    await rpc('fm_get',{});
+    try{localStorage.setItem('fm-login',JSON.stringify([league,pass]))}catch(e){}
+    inside=true;$('login').hidden=true;$('app').hidden=false;render();load();
+  }catch(e){$('lmsg').textContent=e.message}
+}
+$('login').onsubmit=e=>{e.preventDefault();league=$('lname').value.trim().toLowerCase();pass=$('lpass').value;enter(e.submitter?.value==='new')};
+$('out').onclick=()=>{try{localStorage.removeItem('fm-login')}catch(e){}location.reload()};
+if(league){$('lname').value=league;enter(false)}
+setInterval(()=>{if(inside&&!document.hidden&&!$('dlg').open)load()},20000);
 </script>
 </body>
 </html>
